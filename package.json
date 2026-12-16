@@ -1,0 +1,17 @@
+{
+  "name": "fitlife-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev:client": "npm run dev --workspace=@fitlife/client",
+    "dev:server": "npm run dev --workspace=@fitlife/server",
+    "build:client": "npm run build --workspace=@fitlife/client",
+    "build:server": "npm run build --workspace=@fitlife/server",
+    "typecheck:client": "npm run typecheck --workspace=@fitlife/client",
+    "typecheck:server": "npm run typecheck --workspace=@fitlife/server"
+  }
+}
