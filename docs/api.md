@@ -27,6 +27,8 @@ Sort fields are allow-listed per resource. Search uses MongoDB text indexes. Unk
 
 The process connects to MongoDB before listening. The readiness endpoint returns HTTP 503 until Mongoose is connected. Mongoose index auto-creation is enabled outside production and disabled in production; deploy production indexes with a reviewed migration process.
 
-## Deliberately deferred to Stage 6
+## Frontend integration (Stage 7)
 
-This stage exposes catalog GETs only. Member data, admin writes, user management, payment operations, and notifications require authenticated identity and role enforcement. They are not exposed as unauthenticated endpoints. Better Auth will establish the session and authorization middleware in Stage 6.
+The Next.js client uses `NEXT_PUBLIC_API_BASE_URL` as the API origin (default `http://localhost:4000`). Catalog pages call the public read endpoints with server-supported search, filters, sorting, and pagination. Sign-in, sign-up, and sign-out use Better Auth at `/api/auth/*`; the member profile and admin user list call the protected endpoints above with credentialed requests.
+
+The current client connects only to endpoints implemented by the server. Member workout logs, goal/progress tracking, meal plan writes, profile edits, payments, notifications, and admin mutations remain unavailable until their protected server workflows are implemented. The client shows these as unavailable instead of reporting unsaved demo data as persisted.
