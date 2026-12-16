@@ -1,10 +1,17 @@
 import mongoose from "mongoose";
 import { betterAuth } from "better-auth";
+import { captcha } from "better-auth/plugins";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { env } from "../config/env.js";
 import { User } from "../models/index.js";
 
 const roles = ["member", "trainer", "admin"] as const;
+const captchaPlugins = env.RECAPTCHA_VERSION === "disabled" ? [] : [captcha({
+  provider: "google-recaptcha",
+  secretKey: env.RECAPTCHA_VERSION === "v2" ? env.RECAPTCHA_V2_SECRET_KEY! : env.RECAPTCHA_V3_SECRET_KEY!,
+  ...(env.RECAPTCHA_VERSION === "v3" ? { minScore: 0.5, expectedAction: "auth" } : {}),
+  allowedHostnames: env.RECAPTCHA_ALLOWED_HOSTNAMES,
+})];
 
 async function synchronizeProfile(user: { id: string; email: string; name: string; role?: string | null; image?: string | null }) {
   const role = roles.includes(user.role as (typeof roles)[number]) ? user.role as (typeof roles)[number] : "member";
@@ -26,6 +33,7 @@ export function createAuth() {
     trustedOrigins: [env.CLIENT_ORIGIN],
     database: mongodbAdapter(db),
     emailAndPassword: { enabled: true, requireEmailVerification: false },
+    plugins: captchaPlugins,
     user: {
       additionalFields: {
         role: { type: roles, required: true, defaultValue: "member", input: false },

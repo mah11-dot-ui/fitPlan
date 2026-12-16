@@ -34,6 +34,18 @@ Copy `server/.env.example` to `server/.env`, then configure:
 - `BETTER_AUTH_SECRET`: a cryptographically random value of at least 32 characters. Keep it private.
 - `CLIENT_ORIGIN`: exact frontend origin; it is used for CORS and Better Auth trusted-origin checks.
 
+### Google reCAPTCHA v2/v3
+
+The auth form can use either Google reCAPTCHA v2 checkbox or v3 score verification. The two versions use distinct key pairs, so select one mode consistently in both apps:
+
+- Server: set `RECAPTCHA_VERSION=v2` with `RECAPTCHA_V2_SECRET_KEY`, or `RECAPTCHA_VERSION=v3` with `RECAPTCHA_V3_SECRET_KEY`.
+- Client: set `NEXT_PUBLIC_RECAPTCHA_VERSION` to the same value and provide the matching public `NEXT_PUBLIC_RECAPTCHA_V2_SITE_KEY` or `NEXT_PUBLIC_RECAPTCHA_V3_SITE_KEY`.
+- Set `RECAPTCHA_ALLOWED_HOSTNAMES` to a comma-separated list of exact hostnames allowed by the key. Local development uses `localhost,127.0.0.1` by default.
+
+The Better Auth CAPTCHA plugin verifies the token server-side on email signup and signin. For v3, it also requires action `auth` and applies a minimum score of `0.5`. Keep secret keys only in `server/.env` or the server deployment's secret environment; only site keys belong in the `NEXT_PUBLIC_` client environment. The selected mode defaults to `disabled` so local development remains usable before key registration. Enable one mode before relying on CAPTCHA protection. Google tokens expire quickly and are single-use, so the client requests a v3 token at submit time and refreshes the v2 checkbox after a failed auth request.
+
+For localhost keys, register the `localhost` hostname in Google's reCAPTCHA console. Add each actual production hostname after the FitLife frontend is deployed; do not reuse a hostname belonging to another Vercel project.
+
 Generate a local secret with Node: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Do not commit `.env` files.
 
 Session cookies are HTTP-only and SameSite Lax by default; secure cookies are enabled in production. CORS allows credentials only from the configured client origin. Better Auth performs origin and CSRF checks for its own endpoints. If client and API are deployed on separate sites, review the cookie SameSite/domain policy and CSRF behavior for that topology before launch.

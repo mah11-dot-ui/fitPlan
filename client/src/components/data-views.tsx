@@ -2,13 +2,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { z } from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Activity, ArrowLeft, ArrowRight, CircleHelp, LoaderCircle, LockKeyhole, Search } from "lucide-react";
 import { apiGet, ApiError } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { getRecaptchaV3Token, RecaptchaChallenge, type RecaptchaVersion } from "@/components/recaptcha";
 
 type Page<T> = { items: T[]; pagination: { page: number; totalPages: number; totalItems: number; hasNextPage?: boolean; hasPreviousPage?: boolean } };
 type Exercise = { _id: string; slug: string; name: string; description: string; category: string; difficulty: string; muscleGroups: string[]; equipment: string[]; mediaUrl?: string };
@@ -78,18 +79,27 @@ export function ProfileView({ dashboard=false }: {dashboard?:boolean}) {
 const authSchema=z.object({name:z.string().trim().max(100).optional(),email:z.string().trim().email("Enter a valid email address"),password:z.string().min(8,"Use at least 8 characters").max(128)});
 type AuthFormValues=z.infer<typeof authSchema>;
 export function AuthForm({ mode }: {mode:"sign-in"|"sign-up"}) {
-  const router=useRouter(); const [serverError,setServerError]=useState(""); const signup=mode==="sign-up";
+  const router=useRouter(); const [serverError,setServerError]=useState(""); const [captchaError,setCaptchaError]=useState(""); const [captchaToken,setCaptchaToken]=useState(""); const [captchaReset,setCaptchaReset]=useState(0); const signup=mode==="sign-up";
+  const rawCaptchaVersion=process.env.NEXT_PUBLIC_RECAPTCHA_VERSION;
+  const captchaVersion: RecaptchaVersion|"disabled"=rawCaptchaVersion==="v2"||rawCaptchaVersion==="v3"?rawCaptchaVersion:"disabled";
+  const captchaSiteKey=captchaVersion==="v2"?process.env.NEXT_PUBLIC_RECAPTCHA_V2_SITE_KEY:captchaVersion==="v3"?process.env.NEXT_PUBLIC_RECAPTCHA_V3_SITE_KEY:undefined;
+  const receiveCaptchaToken=useCallback((token:string)=>{setCaptchaToken(token);if(token)setCaptchaError("");},[]);
+  const showCaptchaError=useCallback((message:string)=>setCaptchaError(message),[]);
   const form=useForm<AuthFormValues>({resolver:zodResolver(authSchema),defaultValues:{name:"",email:"",password:""}});
   const submit=form.handleSubmit(async values=>{
-    setServerError("");
+    setServerError("");setCaptchaError("");
     if(signup&&!values.name?.trim()){form.setError("name",{message:"Enter your name"});return;}
+    if(captchaVersion!=="disabled"&&!captchaSiteKey){setCaptchaError("reCAPTCHA is enabled but its public site key is missing from the client environment.");return;}
+    if(captchaVersion==="v2"&&!captchaToken){setCaptchaError("Complete the reCAPTCHA checkbox before continuing.");return;}
     try {
-      const result=signup?await authClient.signUp.email({name:values.name!.trim(),email:values.email,password:values.password}):await authClient.signIn.email({email:values.email,password:values.password});
-      if(result.error){setServerError(result.error.message||"Authentication failed. Please try again.");return;}
+      const token=captchaVersion==="v3"?await getRecaptchaV3Token(captchaSiteKey!):captchaVersion==="v2"?captchaToken:"";
+      const fetchOptions=token?{headers:{"x-captcha-response":token}}:undefined;
+      const result=signup?await authClient.signUp.email({name:values.name!.trim(),email:values.email,password:values.password,fetchOptions}):await authClient.signIn.email({email:values.email,password:values.password,fetchOptions});
+      if(result.error){setServerError(result.error.message||"Authentication failed. Please try again.");if(captchaVersion==="v2"){setCaptchaToken("");setCaptchaReset(value=>value+1);}return;}
       router.replace("/dashboard");
-    } catch { setServerError("The FitLife API could not be reached. Check the server and try again."); }
+    } catch(error) { setServerError(error instanceof Error?error.message:"Authentication failed. Please try again.");if(captchaVersion==="v2"){setCaptchaToken("");setCaptchaReset(value=>value+1);} }
   });
-  return <div className="mx-auto mt-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#151816] p-6 sm:p-8"><div className="grid size-10 place-items-center rounded-xl bg-lime-300 text-black"><Activity size={19}/></div><h2 className="mt-5 text-2xl font-black">{signup?"Create your account":"Welcome back"}</h2><p className="mt-2 text-xs text-white/45">{signup?"Your FitLife journey starts with the basics.":"Sign in to load your personal FitLife data."}</p><form onSubmit={submit} className="mt-6 grid gap-4">{signup&&<label className="text-xs text-white/65">Name<input {...form.register("name")} autoComplete="name" className="form-input"/>{form.formState.errors.name&&<span className="form-error">{form.formState.errors.name.message}</span>}</label>}<label className="text-xs text-white/65">Email<input {...form.register("email")} autoComplete="email" type="email" className="form-input"/>{form.formState.errors.email&&<span className="form-error">{form.formState.errors.email.message}</span>}</label><label className="text-xs text-white/65">Password<input {...form.register("password")} autoComplete={signup?"new-password":"current-password"} type="password" className="form-input"/>{form.formState.errors.password&&<span className="form-error">{form.formState.errors.password.message}</span>}</label>{serverError&&<p role="alert" className="rounded-lg border border-red-400/20 bg-red-400/5 p-3 text-xs text-red-200">{serverError}</p>}<button disabled={form.formState.isSubmitting} className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-lime-300 px-4 py-3 text-sm font-bold text-black disabled:opacity-60">{form.formState.isSubmitting&&<LoaderCircle className="animate-spin" size={15}/ >}{signup?"Create account":"Sign in"}<ArrowRight size={15}/></button></form><p className="mt-5 text-center text-xs text-white/45">{signup?"Already a member?":"New to FitLife?"} <Link className="font-semibold text-lime-300" href={signup?"/sign-in":"/sign-up"}>{signup?"Sign in":"Create account"}</Link></p></div>;
+  return <div className="mx-auto mt-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#151816] p-6 sm:p-8"><div className="grid size-10 place-items-center rounded-xl bg-lime-300 text-black"><Activity size={19}/></div><h2 className="mt-5 text-2xl font-black">{signup?"Create your account":"Welcome back"}</h2><p className="mt-2 text-xs text-white/45">{signup?"Your FitLife journey starts with the basics.":"Sign in to load your personal FitLife data."}</p><form onSubmit={submit} className="mt-6 grid gap-4">{signup&&<label className="text-xs text-white/65">Name<input {...form.register("name")} autoComplete="name" className="form-input"/>{form.formState.errors.name&&<span className="form-error">{form.formState.errors.name.message}</span>}</label>}<label className="text-xs text-white/65">Email<input {...form.register("email")} autoComplete="email" type="email" className="form-input"/>{form.formState.errors.email&&<span className="form-error">{form.formState.errors.email.message}</span>}</label><label className="text-xs text-white/65">Password<input {...form.register("password")} autoComplete={signup?"new-password":"current-password"} type="password" className="form-input"/>{form.formState.errors.password&&<span className="form-error">{form.formState.errors.password.message}</span>}</label>{captchaVersion!=="disabled"&&captchaSiteKey&&<><RecaptchaChallenge key={`${captchaVersion}-${captchaReset}`} version={captchaVersion} siteKey={captchaSiteKey} onToken={receiveCaptchaToken} onError={showCaptchaError}/><p className="text-[10px] leading-4 text-white/40">This site is protected by reCAPTCHA and the Google <a className="underline" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacy Policy</a> and <a className="underline" href="https://policies.google.com/terms" target="_blank" rel="noreferrer">Terms of Service</a> apply.</p></>}{captchaError&&<p role="alert" className="rounded-lg border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">{captchaError}</p>}{serverError&&<p role="alert" className="rounded-lg border border-red-400/20 bg-red-400/5 p-3 text-xs text-red-200">{serverError}</p>}<button disabled={form.formState.isSubmitting} className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-lime-300 px-4 py-3 text-sm font-bold text-black disabled:opacity-60">{form.formState.isSubmitting&&<LoaderCircle className="animate-spin" size={15}/ >}{signup?"Create account":"Sign in"}<ArrowRight size={15}/></button></form><p className="mt-5 text-center text-xs text-white/45">{signup?"Already a member?":"New to FitLife?"} <Link className="font-semibold text-lime-300" href={signup?"/sign-in":"/sign-up"}>{signup?"Sign in":"Create account"}</Link></p></div>;
 }
 
 export function AdminUsersView() {
